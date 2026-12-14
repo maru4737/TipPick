@@ -1,0 +1,17 @@
+{
+  "profile": "terra-economy-v1",
+  "automaticFallback": false,
+  "routes": {
+    "pm": ["gpt-5.6-terra", "medium"],
+    "architecture": ["gpt-5.6-terra", "medium"],
+    "qa-security": ["gpt-5.6-terra", "medium"],
+    "development": ["gpt-5.6-terra", "medium"],
+    "content": ["gpt-5.6-terra", "medium"],
+    "design": ["gpt-5.6-terra", "medium"],
+    "image-qa": ["gpt-5.6-terra", "medium"],
+    "infrastructure": ["gpt-5.6-luna", "low"],
+    "research": ["gpt-5.6-luna", "low"],
+    "publishing-analytics": ["gpt-5.6-luna", "low"],
+    "collection": ["gpt-5.6-sol", "high"]
+  }
+}

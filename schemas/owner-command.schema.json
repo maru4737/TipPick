@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Owner command submission",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "clientRequestId",
+    "targetTeam",
+    "text"
+  ],
+  "properties": {
+    "clientRequestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "targetTeam": {
+      "enum": [
+        "pm",
+        "architecture",
+        "development",
+        "qa-security",
+        "infrastructure",
+        "research",
+        "content",
+        "design",
+        "image-qa",
+        "publishing-analytics"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    },
+    "parentCommandId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "priorityHint": {
+      "enum": [
+        "normal",
+        "high",
+        "low"
+      ]
+    }
+  }
+}

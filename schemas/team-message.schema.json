@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "title": "Team message",
+  "required": [
+    "messageId",
+    "runId",
+    "discussionId",
+    "taskId",
+    "sender",
+    "recipient",
+    "type",
+    "body",
+    "evidenceRefs",
+    "inReplyTo",
+    "idempotencyKey",
+    "createdAt"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "discussionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "taskId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sender": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recipient": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "enum": [
+        "REQUEST",
+        "QUESTION",
+        "ANSWER",
+        "PROPOSAL",
+        "REVIEW",
+        "FIX_REQUEST",
+        "DECISION",
+        "HANDOFF",
+        "STATUS",
+        "BLOCKER"
+      ]
+    },
+    "body": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "evidenceRefs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 20
+    },
+    "inReplyTo": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "usageId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

@@ -1,0 +1,297 @@
+{
+  "schemaVersion": 4,
+  "status": "PROPOSED_NOT_APPROVED",
+  "timezone": "Asia/Seoul",
+  "permissions": {
+    "paidApiEnabled": false,
+    "thirdPartyInstallEnabled": false,
+    "stagingDeployEnabled": false,
+    "productionDeployEnabled": false,
+    "autoPublishEnabled": false,
+    "autoProductionCodeReleaseEnabled": false
+  },
+  "models": {
+    "architect": {
+      "model": "gpt-5.6-sol",
+      "effort": "high",
+      "maxInputTokens": 32000,
+      "maxOutputTokens": 12000
+    },
+    "critic": {
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "maxInputTokens": 32000,
+      "maxOutputTokens": 12000
+    },
+    "implementer": {
+      "model": "gpt-6.1-terra",
+      "effort": "medium",
+      "maxInputTokens": 24000,
+      "maxOutputTokens": 8000
+    },
+    "reviewer": {
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "maxInputTokens": 24000,
+      "maxOutputTokens": 8000
+    },
+    "qa": {
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "maxInputTokens": 24000,
+      "maxOutputTokens": 8000
+    },
+    "routine": {
+      "model": "gpt-6-luna",
+      "effort": "low",
+      "maxInputTokens": 12000,
+      "maxOutputTokens": 4000
+    },
+    "contentWriter": {
+      "model": "gpt-6.1-terra",
+      "effort": "medium",
+      "maxInputTokens": 12000,
+      "maxOutputTokens": 4000
+    },
+    "contentVerifier": {
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "maxInputTokens": 12000,
+      "maxOutputTokens": 4000
+    },
+    "escalation": {
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "maxInputTokens": 32000,
+      "maxOutputTokens": 12000
+    },
+    "imageDirector": {
+      "model": "gpt-6.1-terra",
+      "effort": "medium",
+      "maxInputTokens": 12000,
+      "maxOutputTokens": 4000
+    },
+    "imageReviewer": {
+      "model": "gpt-6.1-terra",
+      "effort": "medium",
+      "maxInputTokens": 12000,
+      "maxOutputTokens": 4000
+    },
+    "imageEscalation": {
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "maxInputTokens": 12000,
+      "maxOutputTokens": 4000
+    }
+  },
+  "budget": {
+    "currency": "USD",
+    "developmentProjectMax": 30,
+    "developmentDailyMax": 8,
+    "developmentTicketMax": 2.5,
+    "initialDesignMax": 4,
+    "contentMonthlyMax": 15,
+    "contentDailyMax": 0.5,
+    "contentArticleMax": 0.15,
+    "alertFraction": 0.8,
+    "unknownUsageBehavior": "hold_reservation_and_block",
+    "allowAutomaticBudgetIncrease": false,
+    "requireApprovedCurrentPricing": true
+  },
+  "pricingReferenceOnly": {
+    "checkedDate": "2026-12-09",
+    "unit": "USD_per_million_tokens",
+    "tier": "standard_short_context",
+    "gpt-6.2-sol": {
+      "input": 2,
+      "cachedInput": 0.1,
+      "output": 10,
+      "cacheWrite30min": 2.5
+    },
+    "gpt-6-luna": {
+      "input": 0.1,
+      "cachedInput": 0.01,
+      "output": 0.5,
+      "cacheWrite30min": 0.125
+    },
+    "gpt-6.1-terra": null
+  },
+  "workflow": {
+    "maxConcurrency": 1,
+    "maxGrillingRounds": 3,
+    "maxImplementationAttempts": 3,
+    "maxEscalations": 1,
+    "maxTransientRetries": 2,
+    "heartbeatSeconds": 30,
+    "leaseSeconds": 300,
+    "taskTimeoutMinutes": 30,
+    "architectureTimeoutMinutes": 45,
+    "allowSilentModelFallback": false,
+    "maxModelInvocationsPerTicket": 12,
+    "maxInputTokensPerTicket": 160000,
+    "maxOutputTokensPerTicket": 40000,
+    "maxTicketWallMinutes": 120,
+    "unknownReceiptBehavior": "hold_and_reconcile",
+    "requireFencingToken": true
+  },
+  "content": {
+    "scheduleLocalTime": "06:00",
+    "sourceCollection": {
+      "enabled": true,
+      "scheduleLocalTime": "06:00",
+      "timezone": "Asia/Seoul",
+      "channels": ["news", "blog", "community"],
+      "maxItemsPerChannel": 5,
+      "model": "gpt-6.2-sol",
+      "reasoning": "high",
+      "maxModelCallsPerRun": 1
+    },
+    "maxPublishedPerDay": 3,
+    "maxCandidatesPerDay": 12,
+    "maxRewriteAttempts": 1,
+    "initialDraftOnlyDays": 7,
+    "categories": [
+      "생활",
+      "PC",
+      "모바일"
+    ],
+    "imageGenerationEnabled": false,
+    "approvedSourceDomains": [],
+    "sourceCandidatesNotApproved": [
+      "support.microsoft.com",
+      "support.apple.com",
+      "samsungsvc.co.kr",
+      "data.go.kr",
+      "korea.kr",
+      "kogl.or.kr"
+    ],
+    "autoPublishRiskLevel": "low",
+    "blockAutoPublishCategories": [
+      "medical",
+      "health",
+      "investment",
+      "legal",
+      "electricity_repair",
+      "gas_repair",
+      "dangerous_actions",
+      "dynamic_prices_or_benefits",
+      "personal_data"
+    ],
+    "categoryQuotas": {}
+  },
+  "deployment": {
+    "publicBaseUrl": null,
+    "stagingPort": null,
+    "productionPort": null,
+    "projectDirectory": null,
+    "composeProjectName": "ai-blog-factory",
+    "adminPublicAccess": false,
+    "requireDigestApproval": true,
+    "allowDestructiveMigration": false,
+    "diskWarnPercent": 80,
+    "diskPausePercent": 90
+  },
+  "modelPolicy": {
+    "allowedTextModels": [
+      "gpt-6.2-sol",
+      "gpt-6.1-terra",
+      "gpt-6-luna"
+    ],
+    "denyModelNameContains": [
+      "astra"
+    ],
+    "requireResolvedModelAllowlist": true,
+    "allowSilentFallback": false,
+    "allowFastTier": false
+  },
+  "communication": {
+    "maxMessagesPerDiscussion": 8,
+    "maxDiscussionRounds": 3,
+    "maxMessageChars": 4000,
+    "maxInboxMessagesPerInvocation": 4,
+    "maxCrossTeamEscalations": 1,
+    "maxConcurrency": 1,
+    "allowUnsolicitedBroadcast": false
+  },
+  "imageStudio": {
+    "enabledAfterApproval": true,
+    "paidGenerationEnabled": false,
+    "provider": "openai",
+    "generationModel": null,
+    "requireApprovedModelAndPricing": true,
+    "maxAssetsPerArticle": 2,
+    "maxGenerationsPerAsset": 3,
+    "maxEditsPerAsset": 2,
+    "maxReviewCallsPerAsset": 3,
+    "maxDailyGenerationOrEditCalls": 9,
+    "minQualityScore": 85,
+    "requireAllMandatoryChecks": true,
+    "fallback": "approved_text_only_or_deterministic_diagram",
+    "maxImageBytes": 8388608,
+    "dailyImageBudgetUsd": 0.15,
+    "monthlyImageBudgetUsd": 4.5,
+    "articleImageBudgetUsd": 0.05,
+    "budgetsIncludedInContentBudget": true
+  },
+  "controlCenter": {
+    "bindMode": "loopback",
+    "publicAccess": false,
+    "requireAuthentication": true,
+    "maxCommandChars": 8000,
+    "defaultTargetTeam": "pm",
+    "allowDirectTeamRequests": true,
+    "allowRawShellCommands": false,
+    "allowNaturalLanguageApprovals": false,
+    "requirePolicyVersion": true,
+    "allowAutomaticPolicyExpansion": false,
+    "requireSelfUpgradeReleaseApproval": true,
+    "targetTeams": [
+      "pm",
+      "architecture",
+      "development",
+      "qa-security",
+      "infrastructure",
+      "research",
+      "content",
+      "design",
+      "image-qa",
+      "publishing-analytics"
+    ],
+    "enableEarlyIntake": true
+  },
+  "analytics": {
+    "enabledAfterApproval": true,
+    "externalMetricsConnected": false,
+    "weeklyScheduleLocal": "MON 09:00",
+    "autoTopicReprioritizationEnabled": false
+  },
+  "project": {
+    "id": "blog-default",
+    "allowNewProjectsWithoutApproval": false
+  },
+  "executionPaths": {
+    "development": "codex_subscription_if_verified",
+    "content": "approved_api",
+    "allowAutomaticBillingSwitch": false,
+    "requireModelCapabilityVerification": true,
+    "unknownQuotaBehavior": "pause",
+    "requireSeparateUsageLedgers": true
+  },
+  "watchdog": {
+    "heartbeatStaleSeconds": 120,
+    "maxRestartsPerHour": 3,
+    "externalMonitorEnabled": false,
+    "externalNotificationsEnabled": false
+  },
+  "memory": {
+    "enabled": true,
+    "projectScoped": true,
+    "requireVersionAndProvenance": true,
+    "vectorSearchEnabled": false
+  },
+  "reporting": {
+    "dailyLocalTime": "09:00",
+    "useAiForRoutineSummary": false,
+    "externalDeliveryEnabled": false
+  }
+}

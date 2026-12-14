@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+work/runtime/*.sqlite3
+work/runtime/*.sqlite3-*
+work/runtime/control-token
+work/runtime/watchdog.json
+work/
+reports/
+outputs/
+docs/superpowers/
+AGENTS.md
+START_HERE.md
+.agents/
+.codex/
+work/logs/*.log
+reports/evidence/*.json

@@ -1,0 +1,3 @@
+# Install with ops/install-daily-content-cron.sh after Control.Web is managed.
+# The request is idempotent per KST calendar date.
+0 6 * * * /opt/tippick/ops/daily-content-request.sh >> /opt/tippick/work/runtime/daily-content-cron.log 2>&1 # tippick: daily-content

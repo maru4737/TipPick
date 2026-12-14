@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Blog Factory task handoff",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["taskId", "runId", "specHash", "status", "model", "summary", "changedFiles", "evidence", "blockers", "usage"],
+  "properties": {
+    "taskId": {"type":"string","minLength":1},
+    "runId": {"type":"string","minLength":1},
+    "specHash": {"type":"string","minLength":1},
+    "status": {"enum":["PROPOSED","IMPLEMENTED","PASSED","FIX_REQUIRED","BLOCKED","CANCELLED"]},
+    "model": {"type":"string"},
+    "baseSha": {"type":["string","null"]},
+    "resultSha": {"type":["string","null"]},
+    "summary": {"type":"string"},
+    "changedFiles": {"type":"array","items":{"type":"string"}},
+    "decisions": {"type":"array","items":{"type":"string"}},
+    "blockers": {"type":"array","items":{"type":"string"}},
+    "evidence": {"type":"array","items":{"type":"object","required":["command","exitCode","artifact","kind"],"properties":{"command":{"type":"string"},"exitCode":{"type":["integer","null"]},"artifact":{"type":"string"},"kind":{"enum":["actual","mock","not_run"]},"passed":{"type":["integer","null"],"minimum":0},"failed":{"type":["integer","null"],"minimum":0}},"additionalProperties":false}},
+    "usage": {"type":"object","required":["status","inputTokens","cachedInputTokens","outputTokens","reasoningTokens","estimatedUsd","actualUsd"],"properties":{"status":{"enum":["actual","estimated","unknown","mock"]},"inputTokens":{"type":["integer","null"],"minimum":0},"cachedInputTokens":{"type":["integer","null"],"minimum":0},"outputTokens":{"type":["integer","null"],"minimum":0},"reasoningTokens":{"type":["integer","null"],"minimum":0},"estimatedUsd":{"type":["number","null"],"minimum":0},"actualUsd":{"type":["number","null"],"minimum":0}},"additionalProperties":false}
+  }
+}
