@@ -25,6 +25,12 @@ python3 -m src.blog.cli --db work/runtime/blog.sqlite3 --host 127.0.0.1 --port 8
 
 관리 화면은 `http://127.0.0.1:8731/`, 블로그는 `http://127.0.0.1:8732/blog/`에서 확인할 수 있습니다.
 
+채팅 인스턴스 전환 계약은 `src/execution/`과 `src/chat_bridge/`에 격리되어 있습니다. 현재 bridge URL·로그인·모델 식별·첨부 회수의 live 증거가 없으면 `chat_web`은 `UNAVAILABLE`로 남고 기존 CLI로 자동 우회하지 않습니다. 상태는 관리 API의 `/control/providers`, 안전한 사전 점검은 다음 명령으로 확인합니다.
+
+```bash
+python3 tools/chat_bridge_probe.py --profile-dir work/runtime/chat-profile
+```
+
 ## 프로젝트 구조
 
 | 경로 | 내용 |

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -232,11 +233,13 @@ class SourceCollectionService:
         scheduled_for = datetime.combine(date.fromisoformat(local_day), parse_local_time(config["scheduleLocalTime"]), tzinfo=ZoneInfo(config["timezone"])).astimezone(timezone.utc).isoformat()
         existing = self.store.start_collection_run(local_day, scheduled_for, trigger, config["model"], config["reasoning"])
         if existing.get("status") in TERMINAL_STATES:
-            return existing
+            if force and trigger == "manual":
+                local_day = local_day + "-manual-" + uuid.uuid4().hex[:8]
+                existing = self.store.start_collection_run(local_day, scheduled_for, trigger, config["model"], config["reasoning"])
+            else:
+                return existing
         if existing.get("status") == "UNKNOWN_RECEIPT":
             return existing
-        if self.store.daily_model_invocation_count() >= 40:
-            return self.store.finish_collection_run(existing["id"], "BLOCKED", error="daily model invocation cap reached (40)")
         if not self.worker.runner.status().get("ready"):
             return self.store.hold_collection_run(existing["id"], "WAITING_FOR_RUNNER", "Sol collector is waiting for the configured runner")
         items, errors = collect_candidates(self.store.policy(), self.fetcher, now)

@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY,revision_id TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS review_results(id TEXT PRIMARY KEY,revision_id TEXT NOT NULL,gate TEXT NOT NULL,verdict TEXT NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL);
 """
 
+REQUIRED_IMAGE_COUNT = 2
+IMAGE_REF_RE = re.compile(r"!\[[^\]]{1,200}\]\((/blog/assets/[A-Za-z0-9._-]+)\)")
+IMAGE_LINE_RE = re.compile(r"^[ \t]*!\[[^\]]{1,200}\]\(/blog/assets/[A-Za-z0-9._-]+\)[ \t]*(?:\n|$)", re.MULTILINE)
+
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -73,7 +77,9 @@ def render_safe(markdown: str) -> str:
             rendered.append(f'<pre style="margin:20px 0;padding:18px;overflow:auto;border:1px solid #d9e7e0;border-radius:14px;background:#f0f7f3;color:#183c34;font:14px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace"><code{class_name}>{html.escape(body)}</code></pre>')
             continue
         if kind == "image":
-            rendered.append('<figure class="article-image"><img src="' + html.escape(language, quote=True) + '" alt="' + html.escape(body, quote=True) + '" loading="lazy"><figcaption>' + html.escape(body) + '</figcaption></figure>')
+            # Keep alt text for screen readers, but do not expose the internal
+            # generation description as a repeated visible caption.
+            rendered.append('<figure class="article-image"><img src="' + html.escape(language, quote=True) + '" alt="' + html.escape(body, quote=True) + '" loading="lazy"></figure>')
             continue
         safe = html.escape(body)
         safe = re.sub(r"^### (.+)$", r"<h3>\1</h3>", safe)
@@ -82,6 +88,51 @@ def render_safe(markdown: str) -> str:
         safe = safe.replace("\n", "<br>")
         rendered.append(safe if safe.startswith("<h") else "<p>" + safe + "</p>")
     return "".join(rendered)
+
+
+def image_refs(markdown: str) -> list[str]:
+    """Return unique, safe blog asset references in document order."""
+    return list(dict.fromkeys(IMAGE_REF_RE.findall(markdown or "")))
+
+
+def place_image_refs(markdown: str, assets: list[dict[str, Any]], fallback_alt: str = "본문 이미지") -> str:
+    """Place authoritative images between related prose sections.
+
+    Image lines are removed first so a design retry cannot leave a duplicate
+    cover at the top of the article. The first image follows the introduction;
+    the second is placed before a method/steps section when one exists, or at
+    roughly two-thirds of the prose.
+    """
+    clean = IMAGE_LINE_RE.sub("", markdown or "")
+    blocks = [block.strip() for block in re.split(r"\n\s*\n", clean) if block.strip()]
+    if not assets:
+        return "\n\n".join(blocks)
+    image_blocks = [
+        f"![{str(asset.get('alt') or fallback_alt)[:200]}]({asset['path']})"
+        for asset in assets
+        if re.fullmatch(r"/blog/assets/[A-Za-z0-9._-]+", str(asset.get("path") or ""))
+    ]
+    if not image_blocks:
+        return "\n\n".join(blocks)
+    prose_count = len(blocks)
+    first_at = min(prose_count, max(1, int(prose_count * 0.28)))
+    second_anchor = next(
+        (index for index, block in enumerate(blocks)
+         if index > first_at and re.search(r"^#{1,3}\s*(?:방법|단계|정리|체크|시작|이렇게|해보)", block)),
+        None,
+    )
+    second_at = second_anchor if second_anchor is not None else min(prose_count, max(first_at + 1, round(prose_count * 0.68)))
+    insertions: dict[int, list[str]] = {first_at: [image_blocks[0]]}
+    if len(image_blocks) > 1:
+        insertions.setdefault(second_at, []).append(image_blocks[1])
+    for image in image_blocks[2:]:
+        insertions.setdefault(prose_count, []).append(image)
+    output: list[str] = []
+    for index in range(prose_count + 1):
+        output.extend(insertions.get(index, []))
+        if index < prose_count:
+            output.append(blocks[index])
+    return "\n\n".join(output)
 
 
 class PublishGateError(Exception):
@@ -171,11 +222,22 @@ class BlogStore:
             source = {}
         source_url = source.get('url')
         body=draft['body_markdown']
-        image_asset = draft.get('image_asset') or {}
-        image_path = image_asset.get('path')
-        if image_path and re.fullmatch(r'/blog/assets/[A-Za-z0-9._-]+', str(image_path)) and f']({image_path})' not in body:
-            alt = str(image_asset.get('alt') or draft.get('title') or '본문 이미지')[:200]
-            body = f'![{alt}]({image_path})\n\n' + body
+        image_assets = list(draft.get('image_assets') or [])
+        if not image_assets and draft.get('image_asset'):
+            image_assets = [draft['image_asset']]
+        image_hashes: list[str] = []
+        for image_asset in image_assets:
+            image_path = image_asset.get('path')
+            if not re.fullmatch(r'/blog/assets/[A-Za-z0-9._-]+', str(image_path or '')):
+                raise PublishGateError('image asset path is invalid')
+            candidate = (self.path.parent / 'assets' / Path(image_path).name).resolve()
+            if candidate.parent != (self.path.parent / 'assets').resolve() or not candidate.is_file():
+                raise PublishGateError('image asset file is missing')
+            image_hashes.append(hashlib.sha256(candidate.read_bytes()).hexdigest())
+        if len(image_hashes) >= REQUIRED_IMAGE_COUNT and len(set(image_hashes[:REQUIRED_IMAGE_COUNT])) < REQUIRED_IMAGE_COUNT:
+            raise PublishGateError('image assets must be distinct')
+        if image_assets:
+            body = place_image_refs(body, image_assets, str(draft.get('title') or '본문 이미지'))
         if source_url:
             body += '\n\n출처: ' + str(source_url)
         digest=hashlib.sha256(body.encode()).hexdigest()
@@ -247,11 +309,85 @@ class BlogStore:
             failures.append("source license/use permission not verified")
         if not any(row["gate"] == "content" and row["verdict"] == "PASS" for row in reviews):
             failures.append("content review gate not passed")
+        refs = image_refs(revision["body_markdown"] if revision else "")
+        if len(refs) < REQUIRED_IMAGE_COUNT:
+            failures.append(f"at least {REQUIRED_IMAGE_COUNT} images required")
+        else:
+            asset_root = (self.path.parent / "assets").resolve()
+            asset_hashes: list[str] = []
+            for ref in refs[:REQUIRED_IMAGE_COUNT]:
+                candidate = (asset_root / Path(ref).name).resolve()
+                if candidate.parent != asset_root or not candidate.is_file():
+                    failures.append("published image asset is missing")
+                    break
+                asset_hashes.append(hashlib.sha256(candidate.read_bytes()).hexdigest())
+            if len(asset_hashes) == REQUIRED_IMAGE_COUNT and len(set(asset_hashes)) != REQUIRED_IMAGE_COUNT:
+                failures.append("published image assets must be distinct")
         if failures:
             raise PublishGateError("; ".join(failures))
         published_at = now()
         self.db.execute("UPDATE articles SET status='PUBLISHED',published_revision_id=?,published_at=? WHERE id=?", (revision_id, published_at, article_id))
         self.db.commit()
+        return self.article(article_id)
+
+    def backfill_required_images(self, article_id: str, assets: list[dict[str, Any]]) -> dict[str, Any]:
+        """Add verified image references as a new revision without rewriting prose."""
+        article = self.article(article_id)
+        old_revision_id = article["current_revision_id"]
+        old_revision = self.db.execute("SELECT * FROM revisions WHERE id=?", (old_revision_id,)).fetchone()
+        if not old_revision:
+            raise PublishGateError("article revision not found")
+        paths = []
+        asset_root = (self.path.parent / "assets").resolve()
+        asset_hashes: list[str] = []
+        for asset in assets:
+            path = str(asset.get("path") or "")
+            if not re.fullmatch(r"/blog/assets/[A-Za-z0-9._-]+", path):
+                raise PublishGateError("backfill image asset path is invalid")
+            candidate = (self.path.parent / "assets" / Path(path).name).resolve()
+            if candidate.parent != asset_root or not candidate.is_file():
+                raise PublishGateError("backfill image asset file is missing")
+            if path not in paths:
+                paths.append(path)
+                asset_hashes.append(hashlib.sha256(candidate.read_bytes()).hexdigest())
+        if len(paths) < REQUIRED_IMAGE_COUNT:
+            raise PublishGateError(f"backfill requires {REQUIRED_IMAGE_COUNT} image assets")
+        if len(set(asset_hashes[:REQUIRED_IMAGE_COUNT])) < REQUIRED_IMAGE_COUNT:
+            raise PublishGateError("backfill image assets must be distinct")
+        selected_assets = [asset for asset in assets if asset.get("path") in paths]
+        body = place_image_refs(old_revision["body_markdown"], selected_assets, article["title"])
+        if body == old_revision["body_markdown"]:
+            return article
+        digest = hashlib.sha256(body.encode()).hexdigest()
+        with self._lock, self.db:
+            version_row = self.db.execute("SELECT COALESCE(MAX(version), 0) AS version FROM revisions WHERE article_id=?", (article_id,)).fetchone()
+            revision_id = "rev_" + uuid.uuid4().hex[:20]
+            version = int(version_row["version"]) + 1
+            self.db.execute(
+                "INSERT INTO revisions VALUES(?,?,?,?,?,?,?)",
+                (revision_id, article_id, version, body, render_safe(body), digest, now()),
+            )
+            for claim in self.db.execute("SELECT * FROM claims WHERE revision_id=?", (old_revision_id,)).fetchall():
+                self.db.execute(
+                    "INSERT INTO claims VALUES(?,?,?,?,?,?)",
+                    ("clm_" + uuid.uuid4().hex[:20], revision_id, claim["claim_text"], claim["source_id"], claim["verification_status"], claim["checked_at"]),
+                )
+            for review in self.db.execute("SELECT * FROM review_results WHERE revision_id=?", (old_revision_id,)).fetchall():
+                reason = digest if review["gate"] == "original-low-risk" else review["reason"]
+                self.db.execute(
+                    "INSERT INTO review_results VALUES(?,?,?,?,?,?)",
+                    ("review_" + uuid.uuid4().hex[:20], revision_id, review["gate"], review["verdict"], reason, review["created_at"]),
+                )
+            hashes = asset_hashes
+            self.db.execute(
+                "INSERT INTO review_results VALUES(?,?,?,?,?,?)",
+                ("review_" + uuid.uuid4().hex[:20], revision_id, "image", "PASS", "backfill image hashes=" + ",".join(hashes), now()),
+            )
+            published_revision_id = revision_id if article["published_revision_id"] else None
+            self.db.execute(
+                "UPDATE articles SET current_revision_id=?, published_revision_id=COALESCE(?, published_revision_id) WHERE id=?",
+                (revision_id, published_revision_id, article_id),
+            )
         return self.article(article_id)
 
     @staticmethod

@@ -16,6 +16,7 @@ from src.content.orchestrator import ContentOrchestrator, MANUAL_QUOTA_OVERRIDE_
 from src.content.collection import SourceCollectionService
 from src.blog.store import PublishGateError
 from src.content.worker import ContentWorker
+from .provider_status import provider_status
 
 
 WEB_HTML = r"""<!doctype html>
@@ -43,7 +44,7 @@ function tag(v){return '<span class="tag">'+esc(v)+'</span>'} function time(v){r
 async function approveCommand(id){try{await api('/control/commands/'+encodeURIComponent(id)+'/approve',{method:'POST',body:'{}'});await load()}catch(e){$('control-result').textContent='승인 실패: '+e.message;$('control-result').className='bad'}}
 function addApprovalButtons(c){document.querySelectorAll('#command-list .item').forEach((item,index)=>{const command=c.commands[index];if(!command||command.state!=='WAITING_APPROVAL')return;const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='소유자 승인 후 재실행';button.addEventListener('click',()=>approveCommand(command.id));item.appendChild(button)})}
 const baseRender=render;render=(...args)=>{baseRender(...args);addApprovalButtons(args[1])}
-async function load(){try{let [s,c,t,m,u,p,o,r]=await Promise.all([api('/control/health'),api('/control/commands'),api('/control/teams'),api('/control/messages'),api('/control/usage'),api('/control/policy'),api('/control/orchestration'),api('/control/runner')]);render(s,c,t,m,u,p,o,r)}catch(e){$('control-result').textContent='연결 실패: '+e.message;$('control-result').className='bad'}}
+async function load(){try{let [s,c,t,m,u,p,o,r,v]=await Promise.all([api('/control/health'),api('/control/commands'),api('/control/teams'),api('/control/messages'),api('/control/usage'),api('/control/policy'),api('/control/orchestration'),api('/control/runner'),api('/control/providers')]);render(s,c,t,m,u,p,o,r,v)}catch(e){$('control-result').textContent='연결 실패: '+e.message;$('control-result').className='bad'}}
 function render(s,c,t,m,u,p,o,r){$('stats').innerHTML=[['명령',c.commands?.length||0],['Runner',r.status],['외부 모니터',s.externalMonitor],['모델 호출',s.modelCalls]].map(x=>'<div class="card"><div class="muted">'+esc(x[0])+'</div><div class="stat">'+esc(x[1])+'</div></div>').join('');$('system').innerHTML='<pre>'+esc(JSON.stringify(s,null,2))+'</pre>';const pending=c.commands.find(x=>x.state==='WAITING_APPROVAL'||x.state==='WAITING_FOR_RUNNER');if(pending){const approval=pending.state==='WAITING_APPROVAL';$('execution-notice').hidden=false;$('execution-notice').innerHTML='<strong>지시 상태: '+(approval?'승인 대기':'실행기 연결 대기')+'</strong><div>'+esc(pending.text)+'</div><small class="muted">'+(approval?'콘텐츠·정책 범위는 소유자 승인 후 실행됩니다.':'현재 실제 AI/DevRunner가 연결되지 않아 모델 호출이 발생하지 않습니다.')+' 명령 ID: '+esc(pending.id)+'</small>'}else{$('execution-notice').hidden=true}$('events').innerHTML=c.commands.slice(0,8).map(x=>'<div class="item">'+tag(x.state)+tag(x.target_team)+' <strong>'+esc(x.id)+'</strong><div>'+esc(x.text)+'</div><small class="muted">'+time(x.created_at)+'</small></div>').join('')||'<div class="muted">아직 접수된 지시가 없습니다.</div>';$('command-list').innerHTML=c.commands.map(x=>'<div class="item"><div>'+tag(x.state)+tag(x.target_team)+' <strong>'+esc(x.id)+'</strong></div><div>'+esc(x.text)+'</div><small class="muted">'+time(x.created_at)+' · client '+esc(x.client_request_id)+'</small></div>').join('')||'<div class="muted">없음</div>';$('team-list').innerHTML=t.teams.map(x=>'<div class="item"><strong>'+esc(x.label)+'</strong> '+tag(x.id)+tag(x.status)+'<div class="muted">'+esc(x.model_role)+'</div></div>').join('');$('message-list').innerHTML=m.messages.map(x=>'<div class="item">'+tag(x.type)+' '+esc(x.sender)+' → '+esc(x.recipient)+'<div>'+esc(x.body)+'</div><small class="muted">'+time(x.created_at)+'</small></div>').join('')||'<div class="muted">아직 메시지가 없습니다.</div>';$('usage-list').innerHTML='<pre>'+esc(JSON.stringify(u,null,2))+'</pre>';$('policy-list').innerHTML='<pre>'+esc(JSON.stringify(p,null,2))+'</pre>';if(!$('target').options.length)$('target').innerHTML=t.teams.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.label)+' ('+esc(x.id)+')</option>').join('');$('orchestra-summary').innerHTML=[['구성 팀',o.teams.length],['실행 모드',o.mode],['실행기',r.status],['허용 모델',o.allowedModels.join(', ')],['차단 모델',o.deniedModels.join(', ')],['토론 상한',o.limits.discussionMessages+' messages']].map(x=>'<div class="card"><div class="muted">'+esc(x[0])+'</div><div class="stat" style="font-size:18px">'+esc(x[1])+'</div></div>').join('');$('orchestra-flow').innerHTML=o.flow.map(x=>'<div class="item">'+tag(x.status)+' <strong>'+esc(x.label)+'</strong><div class="muted">'+esc(x.id)+'</div></div>').join('');$('orchestra-boundary').innerHTML='<div class="item"><strong>정직한 실행 상태</strong><div>'+esc(o.reason)+'</div></div><div class="item"><strong>Codex runner</strong><div>'+esc(r.reason||r.status)+'</div></div><div class="item"><strong>실제 모델 호출</strong><div>'+esc(s.modelCalls)+'</div></div><div class="item"><strong>비용 경계</strong><div>Codex 구독/운영 API 장부 분리, 미확정 usage는 HOLD</div></div>';$('orchestra-teams').innerHTML=o.teams.map(x=>'<div class="item"><strong>'+esc(x.label)+'</strong> '+tag(x.status)+'<div>'+esc(x.model_role)+'</div></div>').join('');$('orchestra-tasks').innerHTML=o.tasks.map(x=>'<div class="item">'+tag(x.status)+' '+tag(x.model)+'<strong>'+esc(x.title)+'</strong><div class="muted">'+esc(x.task_id)+' · '+time(x.updated_at)+'</div></div>').join('')||'<div class="muted">아직 생성된 작업이 없습니다.</div>'}
 $('command-form').addEventListener('submit',async e=>{e.preventDefault();try{let id='ui-'+crypto.randomUUID();let j=await api('/control/commands',{method:'POST',body:JSON.stringify({clientRequestId:id,targetTeam:$('target').value,priorityHint:$('priority').value,text:$('text').value})});$('submit-result').textContent='접수됨: '+j.command.id+' ('+j.command.state+')';$('text').value='';await load()}catch(e){$('submit-result').textContent='실패: '+e.message;$('submit-result').className='bad'}});
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.tab-panel').forEach(x=>x.hidden=x.id!==b.dataset.tab)});setInterval(load,5000);load();
@@ -201,7 +202,7 @@ class ControlService:
             try:
                 self._resume_quota_waiters()
                 self._resume_runner_waiters()
-                for command in self.store.list_commands(20):
+                for command in self.store.received_commands(20):
                     if command["state"] != "RECEIVED":
                         continue
                     self._process(command)
@@ -220,8 +221,6 @@ class ControlService:
 
     def _resume_quota_waiters(self) -> None:
         """Move only quota-paused content runs back to the durable queue."""
-        if self.store.daily_model_invocation_count() >= 40:
-            return
         with self.store._lock:
             rows = self.store.db.execute(
                 "SELECT id FROM owner_commands WHERE state='WAITING_FOR_QUOTA' ORDER BY created_at"
@@ -230,7 +229,7 @@ class ControlService:
             if self.store.get_command(row['id'])['state'] != 'WAITING_FOR_QUOTA':
                 continue
             self.store.update_state(row['id'], 'RECEIVED', {
-                'reason': '일일 모델 호출 창구가 열려 안전 지점에서 자동 재개합니다.',
+                'reason': '소유자 요청으로 프로젝트 일일 호출 제한이 제거되어 재개합니다.',
                 'resumedFrom': 'WAITING_FOR_QUOTA',
             })
 
@@ -389,12 +388,15 @@ class Handler(BaseHTTPRequestHandler):
                 topology["ready"] = bool(runner.get("ready"))
                 topology["runner"] = runner.get("status")
                 topology["reason"] = runner.get("reason")
+                topology["providers"] = provider_status(runner)
                 for stage in topology["flow"]:
                     if stage["id"] == "execute":
                         stage["status"] = "READY" if runner.get("ready") else "WAITING_FOR_RUNNER"
                 self._json(200, topology)
             elif parsed.path == "/control/runner":
                 self._json(200, self.service.runner.status())
+            elif parsed.path == "/control/providers":
+                self._json(200, {"providers": provider_status(self.service.runner.status())})
             elif parsed.path == "/control/content":
                 policy = self.service.store.policy()
                 self._json(200, {'runs':self.service.content.artifacts(),

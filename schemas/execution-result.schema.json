@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExecutionObservation",
+  "type": "object",
+  "required": ["execution_id", "state", "artifact_ids", "usage"],
+  "properties": {
+    "execution_id": {"type": "string"}, "state": {"enum": ["PENDING", "RUNNING", "SUCCEEDED", "FAILED", "WAITING_LOGIN", "WAITING_PROVIDER", "CANCELLED", "RETRY_WAIT"]},
+    "output": {"type": ["object", "null"]}, "artifact_ids": {"type": "array", "items": {"type": "string"}},
+    "completion": {"type": ["object", "null"]}, "usage": {"type": "object"}, "failure_code": {"type": ["string", "null"]},
+    "next_attempt_at": {"type": ["string", "null"]}
+  },
+  "additionalProperties": false
+}

@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from src.control.runner import CodexRunner, RunnerBlocked, route_for_team, validate_model
+from .image_policy import IMAGE_GENERATION_CONTRACT
 
 
 def parse_events(raw: str) -> tuple[dict, dict]:
@@ -55,7 +56,7 @@ def parse_events(raw: str) -> tuple[dict, dict]:
             if text:
                 messages.append(text)
         elif event.get('type') in ('response.output_text.done', 'output_text.done'):
-            text = message_text(event)
+            text = message_text({**event, 'type': 'assistant_message'})
             if text:
                 messages.append(text)
         if event.get('type') == 'turn.completed':
@@ -115,6 +116,7 @@ class ContentWorker:
             'You have no browsing tools: do not claim to have searched or ask the owner to find sources. '
             'A request to find an image on Google does not authorize downloading, copying, or republishing a third-party image. '
             'For image requests, report structured JSON only and let the orchestrator use a self-owned diagram or a separately rights-cleared asset. '
+            + IMAGE_GENERATION_CONTRACT + ' '
             'A source is optional for low-risk everyday tips. If the material is missing or does not match, continue with a clearly bounded original tip and omit the citation; do not force a source-to-claim match. '
             'Return FIX_REQUIRED with alternate_topic only when the current subject itself is unusable, unsafe, or clearly unrelated to the request. '
             'The orchestrator can perform one bounded subject switch before writing. '

@@ -29,9 +29,11 @@ class FakeWorker:
         if team=='qa-security':
             result={**result,'claim_reviews':[{'index':i,'verdict':'SUPPORTED','source_quote':SOURCE['text']} for i in range(3)]}
         if team=='design':
-            result={**result,'media_required':False,'media_reason':'text steps suffice'}
+            result={**result,'media_required':True,'media_reason':'두 이미지가 필요합니다.'}
         if team=='image-qa':
-            result={**result,'media_verdict':'TEXT_ONLY_EXCEPTION','media_reason':'independent text review'}
+            assets=[item.get('sha256') for item in context.get('draft',{}).get('image_assets',[]) if item.get('sha256')]
+            result={**result,'media_verdict':'IMAGE_APPROVED' if len(assets) >= 2 else 'TEXT_ONLY_EXCEPTION',
+                    'media_reason':'독립 이미지 검수 완료', 'assetSha256s':assets}
         return result,{'model':route_for_team(team)[0],'input_tokens':100,'output_tokens':10,'seconds':0.01}
 
 
@@ -182,7 +184,7 @@ class ContentExecutionTests(unittest.TestCase):
         pipe=ContentOrchestrator(self.store,worker,self.path/'blog.sqlite3',fetch)
         pipe.run(self.command)
         self.assertEqual(len(calls),1)
-        self.assertEqual(worker.calls,[s[0] for s in STEPS])
+        self.assertEqual(worker.calls,[s[0] for s in STEPS]+['qa-security'])
         self.assertEqual(self.store.get_command(self.command['id'])['state'],'SUCCEEDED')
 
     def test_pm_source_mismatch_is_recorded_as_optional_source(self):
@@ -317,19 +319,19 @@ class ContentExecutionTests(unittest.TestCase):
         worker=FakeWorker()
         pipe=self.pipeline(worker)
         pipe.run(self.command)
-        self.assertEqual(worker.calls,[s[0] for s in STEPS])
+        self.assertEqual(worker.calls,[s[0] for s in STEPS]+['qa-security'])
         result=self.store.get_command(self.command['id'])
         self.assertEqual(result['state'],'SUCCEEDED')
         blog=BlogStore(self.path/'blog.sqlite3')
         self.assertEqual(blog.article(result['result']['articleId'])['status'],'DRAFT')
         self.assertEqual(blog.published(),[])
-        self.assertEqual(len(pipe.artifacts()[0]['steps']),10)
-        self.assertEqual(self.store.db.execute("SELECT SUM(input_tokens) FROM usage_ledger WHERE status='CONFIRMED'").fetchone()[0],1000)
+        self.assertEqual(len(pipe.artifacts()[0]['steps']),11)
+        self.assertEqual(self.store.db.execute("SELECT SUM(input_tokens) FROM usage_ledger WHERE status='CONFIRMED'").fetchone()[0],1100)
         pipe.run(self.command)
-        self.assertEqual(len(worker.calls),10,'no duplicate calls or draft after resume')
+        self.assertEqual(len(worker.calls),11,'no duplicate calls or draft after resume')
         blog.close()
 
-    def test_daily_quota_pauses_run_for_safe_automatic_resume(self):
+    def test_daily_call_count_does_not_block_new_content(self):
         worker=FakeWorker()
         pipe=self.pipeline(worker)
         now=utc_now()
@@ -342,10 +344,8 @@ class ContentExecutionTests(unittest.TestCase):
                 )
         pipe.run(self.command)
         result=self.store.get_command(self.command['id'])
-        self.assertEqual(result['state'],'WAITING_FOR_QUOTA')
-        self.assertIn('daily content invocation cap', result['result']['reason'])
-        self.assertEqual(worker.calls,[])
-        self.assertEqual(pipe.artifacts()[0]['steps'],[])
+        self.assertEqual(result['state'],'SUCCEEDED', result)
+        self.assertEqual(len(worker.calls),11)
 
     def test_auto_publish_runs_only_after_reviewed_draft_is_saved(self):
         self.store.set_auto_publish(True)
@@ -428,7 +428,7 @@ class ContentExecutionTests(unittest.TestCase):
         other=self.store.create_command('owner',{'clientRequestId':'after-unknown','targetTeam':'content','text':'다른 콘텐츠 초안'})
         independent_worker=FakeWorker()
         self.pipeline(independent_worker).run(other)
-        self.assertEqual(len(independent_worker.calls),len(STEPS))
+        self.assertEqual(len(independent_worker.calls),len(STEPS)+1)
         self.assertEqual(self.store.get_command(other['id'])['state'],'SUCCEEDED')
         self.assertEqual(len(worker.calls),3)
         self.assertEqual(len(pipe.quarantine()),1)
@@ -452,7 +452,7 @@ class ContentExecutionTests(unittest.TestCase):
         self.assertEqual(worker.calls.count('pm'),1)
         self.assertEqual(worker.calls.count('research'),2)
         self.assertEqual(self.store.get_command(self.command['id'])['state'],'SUCCEEDED')
-        self.assertEqual(len(pipe.artifacts()[0]['steps']),11)
+        self.assertEqual(len(pipe.artifacts()[0]['steps']),12)
 
     def test_claim_evidence_and_media_gate_cannot_be_omitted(self):
         from src.content.orchestrator import validate_claim_review
@@ -504,7 +504,8 @@ class ContentExecutionTests(unittest.TestCase):
 
     def test_media_legacy_fields_require_explicit_unambiguous_values(self):
         from src.content.orchestrator import validate_media_review
-        validate_media_review({'verdict':'PASS','findings':['media_verdict=TEXT_ONLY_EXCEPTION','media_reason=code steps suffice']})
+        with self.assertRaises(RunnerBlocked):
+            validate_media_review({'verdict':'PASS','findings':['media_verdict=TEXT_ONLY_EXCEPTION','media_reason=code steps suffice']})
         for result in [
             {'verdict':'PASS','findings':['looks fine']},
             {'verdict':'PASS','media_verdict':'IMAGE_REQUIRED','findings':['media_verdict=TEXT_ONLY_EXCEPTION','media_reason=code']},
@@ -513,6 +514,25 @@ class ContentExecutionTests(unittest.TestCase):
             with self.assertRaises(RunnerBlocked):
                 validate_media_review(result)
 
+    def test_text_only_exception_cannot_pass_blog_media_gate(self):
+        from src.content.orchestrator import validate_media_review
+        with self.assertRaises(RunnerBlocked):
+            validate_media_review({
+                'verdict': 'PASS',
+                'media_verdict': 'TEXT_ONLY_EXCEPTION',
+                'media_reason': '본문만으로 충분',
+            }, {'title': '공부 3분', 'body_markdown': '본문'})
+
+    def test_media_gate_requires_two_current_image_assets(self):
+        from src.content.orchestrator import validate_media_review
+        draft = {'image_assets': [{'sha256': 'image-1'}, {'sha256': 'image-2'}]}
+        validate_media_review({'verdict': 'PASS', 'media_verdict': 'IMAGE_APPROVED',
+                               'media_reason': '두 이미지 모두 확인',
+                               'assetSha256s': ['image-1', 'image-2']}, draft)
+        with self.assertRaises(RunnerBlocked):
+            validate_media_review({'verdict': 'PASS', 'media_verdict': 'IMAGE_APPROVED',
+                                   'media_reason': '한 장만 확인', 'assetSha256s': ['image-1']}, draft)
+
     def test_validation_resume_preserves_receipts_and_has_separate_one_time_cap(self):
         worker=FakeWorker()
         pipe=self.pipeline(worker)
@@ -520,7 +540,7 @@ class ContentExecutionTests(unittest.TestCase):
         self.store.update_state(self.command['id'],'BLOCKED',{'reason':'independent media gate did not approve text-only exception'})
         pipe.retry_confirmed(self.command['id'])
         pipe.run(self.store.get_command(self.command['id']))
-        self.assertEqual(len(worker.calls),10)
+        self.assertEqual(len(worker.calls),11)
         self.store.update_state(self.command['id'],'BLOCKED',{'reason':'independent media gate did not approve text-only exception'})
         with self.assertRaises(ValueError):
             pipe.retry_confirmed(self.command['id'])
@@ -582,6 +602,15 @@ class ContentExecutionTests(unittest.TestCase):
             {'type':'turn.completed','usage':{'input_tokens':12,'output_tokens':3}}])
         result, _ = parse_events(raw)
         self.assertEqual(result['verdict'], 'PASS')
+
+    def test_receipt_parser_accepts_completed_output_event(self):
+        raw = '\n'.join(json.dumps(e) for e in [
+            {'type': 'response.output_text.done', 'text': '{"verdict":"PASS","summary":"ok"}'},
+            {'type': 'turn.completed', 'usage': {'input_tokens': 12, 'output_tokens': 3}},
+        ])
+        result, usage = parse_events(raw)
+        self.assertEqual(result['verdict'], 'PASS')
+        self.assertEqual(usage['output_tokens'], 3)
 
     def test_receipt_parser_accepts_content_blocks_from_cli_message(self):
         raw='\n'.join(json.dumps(e) for e in [

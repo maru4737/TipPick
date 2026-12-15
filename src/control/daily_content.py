@@ -9,6 +9,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from src.content.image_policy import IMAGE_GENERATION_CONTRACT
+
 
 KST = ZoneInfo("Asia/Seoul")
 
@@ -23,7 +25,9 @@ def build_payload(day: str) -> dict:
             f"{day} 오전 생활 콘텐츠 1건을 만들어줘. 뉴스·블로그·커뮤니티 수집 자료와 확인 가능한 참고자료를 바탕으로 "
             "정리·수납·식재료·소비생활처럼 일상에 바로 쓰는 주제를 우선해줘. 컴퓨터·개발 주제는 제외하고, "
             "PM이 기획·리서치·작성·독립 검수·저장까지 각 팀에 배정해 진행해줘. 출처와 이용 조건이 확인되지 않으면 "
-            "공개하지 말고 검수 초안으로 보관해줘. 기존 안건과 연결하지 않는 새 안건으로 처리해줘."
+            "공개하지 말고 검수 초안으로 보관해줘. 기존 안건과 연결하지 않는 새 안건으로 처리해줘. "
+            "이미지팀은 아래 공통 이미지 계약을 사용하고, 이미지 설명을 본문에 visible 캡션으로 노출하지 마세요: "
+            + IMAGE_GENERATION_CONTRACT
         ),
     }
 

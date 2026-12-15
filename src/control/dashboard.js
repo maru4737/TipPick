@@ -120,12 +120,25 @@ if(typeof document!=='undefined'){
    return '<article class="card collection-run"><div class="card-heading"><h2>'+esc(run.local_date)+' 아침 수집</h2><span class="badge '+(run.status==='SUCCEEDED'?'done':run.status==='BLOCKED'||run.status==='UNKNOWN_RECEIPT'?'problem':'')+'">'+esc(status)+'</span></div><p>'+esc(run.item_count||0)+'개 후보 · '+esc(run.model)+' · 시도 '+esc(run.attempt)+'회</p>'+(run.error?'<p class="collection-note">'+esc(humanText(run.error,'수집이 멈춰 있어요.'))+'</p>':'')+topicHtml+itemHtml+'<small>검색 상위순은 실제 조회수가 아니라 인기의 참고 신호예요. 권리 확인 전에는 초안 참고자료로만 사용합니다.</small></article>';
   }).join('')||'<div class="card empty">아직 아침 수집 기록이 없어요.</div>';
  }
+ function renderProviders(data){
+  const panel=document.getElementById('provider-panel');
+  if(!panel){const activity=document.getElementById('activity-panel');if(!activity)return;activity.insertAdjacentHTML('beforebegin','<section id="provider-panel" class="card" aria-live="polite"><div class="section-title"><h2>실행 창구 상태</h2><small>실제 연결 여부를 확인한 결과</small></div><div id="provider-summary" class="muted"></div><div id="provider-status" class="team-grid"></div></section>')}
+  const items=Array.isArray(data?.providers)?data.providers:[];
+  const labels={local:'서버 작업',chat_web:'Chat 인스턴스',codex_cli:'Codex CLI'};
+  const states={READY:'사용 가능',CONFIGURED_BY_RUNNER:'실행기 설정됨',UNAVAILABLE:'연결 안 됨',WAITING_LOGIN:'로그인 대기'};
+  const available=items.filter(x=>['READY','CONFIGURED_BY_RUNNER'].includes(x.status)).length;
+  $('provider-summary').textContent=items.length?`${available}/${items.length}개 실행 창구가 사용 가능한 상태예요. Chat 인스턴스가 확인되지 않으면 콘텐츠 작업은 안전하게 대기합니다.`:'실행 창구 상태를 확인하지 못했어요.';
+  $('provider-status').innerHTML=items.map(item=>{
+   const kind=item.status==='READY'||item.status==='CONFIGURED_BY_RUNNER'?'done':item.status==='UNAVAILABLE'||item.status==='WAITING_LOGIN'?'problem':'';
+   return '<article class="card '+kind+'"><strong>'+esc(labels[item.provider]||item.provider)+'</strong><div>'+esc(states[item.status]||'상태 확인 필요')+'</div><small>'+esc(humanText(item.reason,'설명 없음'))+'</small></article>';
+  }).join('')||'<p class="muted">등록된 실행 창구가 없어요.</p>';
+ }
  const baseRenderCard=renderCard;
  renderCard=v=>baseRenderCard(v).replace('</h3>','</h3>'+(v.title!==v.instruction?'<details data-key="instruction-'+esc(v.id)+'"><summary>내 지시 원문 보기</summary><p>'+esc(v.instruction)+'</p></details>':''));
  const rendered=new WeakMap();
  function preserveRender(box,html){if(rendered.get(box)===html&&$('connection-error').hidden)return;const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.key));box.innerHTML=html;rendered.set(box,html);box.querySelectorAll('details').forEach(d=>d.open=open.has(d.dataset.key))}
  function render(){
-  if(!snapshot)return;const {s,c,r,t,u,p,m,content,tasks,collection}=snapshot;
+  if(!snapshot)return;const {s,c,r,t,u,p,m,content,tasks,collection,providers}=snapshot;
   const ready=Boolean(s.runnerReady||r.ready||r.status==='READY');
   $('runtime-live').textContent=ready?'실행기 연결됨 · 아래에서 지시별 진행 상황을 확인하세요.':'실행기 연결 대기 · 접수된 지시는 보관되어 있어요.';
   const runs=new Map(content.runs.map(x=>[x.command_id,x]));
@@ -148,15 +161,16 @@ if(typeof document!=='undefined'){
   $('message-list').innerHTML=m.messages.slice(0,30).map(msg=>'<article class="message"><strong>'+esc(MESSAGE_TYPES[msg.type]||'팀 기록')+' · '+esc(TEAMS[msg.sender]||'사용자')+' → '+esc(TEAMS[msg.recipient]||'사용자')+'</strong><p>'+esc(humanText(msg.body))+'</p><small>'+esc(stamp(msg.created_at))+'</small></article>').join('')||'<p>아직 팀 대화가 없어요.</p>';
   const confirmed=u.ledgers.filter(x=>x.ledger==='codex_subscription'&&x.status==='CONFIRMED');const total=confirmed.reduce((sum,x)=>sum+x.input_tokens+x.output_tokens,0);
   $('usage-list').innerHTML='<dl>'+row('확인된 AI 사용량',total.toLocaleString()+' 토큰')+row('집계 범위','프로젝트에 기록된 호출만 포함해요. 계정 전체 잔여 한도는 아니에요.')+row('API 별도 비용',u.api.status==='NOT_CONNECTED'?'별도 유료 API는 연결하지 않았어요.':'별도 API 장부 확인이 필요해요.')+row('미확정 호출',unknown?'결과와 사용량 확인이 필요한 호출이 있어요.':'현재 콘텐츠 기록에서 미확정 호출은 없어요.')+'</dl>';
-  $('policy-list').innerHTML='<dl>'+row('자동 공개 발행',p.autoPublishEnabled?'켜짐':'꺼짐 · 초안만 저장')+row('이미지 생성',p.imageGenerationEnabled?'켜짐':'꺼짐')+row('하루 발행 한도',(p.dailyPublishLimit??'미설정')+'건')+row('발행 일시정지',s.flags?.['content-publication']?'일시정지 중':'일시정지 아님')+row('장애 감시',s.heartbeats?.find(h=>h.component==='watchdog')?.status==='HEALTHY'?'로컬 감시 동작 중':'감시 상태 확인 필요')+'</dl>';
+ $('policy-list').innerHTML='<dl>'+row('자동 공개 발행',p.autoPublishEnabled?'켜짐':'꺼짐 · 초안만 저장')+row('이미지 생성',p.imageGenerationEnabled?'켜짐':'꺼짐')+row('하루 발행 한도','제한 없음 · 공개 게이트는 유지')+row('발행 일시정지',s.flags?.['content-publication']?'일시정지 중':'일시정지 아님')+row('장애 감시',s.heartbeats?.find(h=>h.component==='watchdog')?.status==='HEALTHY'?'로컬 감시 동작 중':'감시 상태 확인 필요')+'</dl>';
   $('auto-publish').textContent=p.autoPublishEnabled?'자동 발행 끄기':'자동 발행 켜기';
   renderCollection(collection);
+  renderProviders(providers);
   if(!$('target').options.length){$('target').innerHTML=Object.entries(TEAMS).map(([id,name])=>'<option value="'+id+'">'+name+(id==='pm'?' · 기본 창구':'')+'</option>').join('');$('target').value='pm';}
   $('last-updated').textContent='마지막 확인 '+new Date().toLocaleTimeString('ko-KR');
   if($('command-detail').open)refreshDetail();
  }
  async function api(path,method='GET',payload){const response=await fetch(path,{method,headers:{'Content-Type':'application/json'},...(payload?{body:JSON.stringify(payload)}:{})});const body=await response.json();if(!response.ok)throw Error(humanText(body.error,'요청을 처리하지 못했어요. 잠시 후 다시 확인해 주세요.'));return body}
- async function load(){if(loading)return;loading=true;try{const [s,c,r,t,u,p,m,content,tasks,collection]=await Promise.all(['/control/health','/control/commands','/control/runner','/control/teams','/control/usage','/control/policy','/control/messages','/control/content','/control/tasks','/control/collection'].map(path=>api(path)));snapshot={s,c,r,t,u,p,m,content,tasks,collection};render();$('connection-error').hidden=true}catch{$('connection-error').hidden=false;$('connection-error').textContent='서버와 연결이 끊겼어요. 아래는 마지막으로 확인한 기록이며, 현재 진행 상태는 확인되지 않았어요.';document.querySelectorAll('.pipeline-step.active').forEach(x=>{x.classList.remove('active');x.classList.add('pending')})}finally{loading=false}}
+ async function load(){if(loading)return;loading=true;try{const [s,c,r,t,u,p,m,content,tasks,collection,providers]=await Promise.all(['/control/health','/control/commands','/control/runner','/control/teams','/control/usage','/control/policy','/control/messages','/control/content','/control/tasks','/control/collection','/control/providers'].map(path=>api(path)));snapshot={s,c,r,t,u,p,m,content,tasks,collection,providers};render();$('connection-error').hidden=true}catch{$('connection-error').hidden=false;$('connection-error').textContent='서버와 연결이 끊겼어요. 아래는 마지막으로 확인한 기록이며, 현재 진행 상태는 확인되지 않았어요.';document.querySelectorAll('.pipeline-step.active').forEach(x=>{x.classList.remove('active');x.classList.add('pending')})}finally{loading=false}}
  $('blog-link').href=blogHref(location.href);
  $('command-form').insertAdjacentHTML('afterbegin','<label>업무 종류<select id="request-kind"><option value="auto">PM이 판단</option><option value="development">프로젝트 수정 · 개발</option><option value="content_run">새 콘텐츠 제작</option><option value="read_only">확인 · 설명만</option></select></label>');
  document.addEventListener('click',event=>{const button=event.target.closest('[data-open]');if(button)openDetail(button.dataset.open,button.dataset.stage)});

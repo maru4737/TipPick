@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from src.execution.migrations import migrate as migrate_execution_schema
+
 
 TEAMS = (
     "pm",
@@ -257,6 +259,7 @@ class ControlStore:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.commit()
+        migrate_execution_schema(self.db)
         self._seed()
 
     def close(self) -> None:
@@ -410,6 +413,15 @@ class ControlStore:
             value["result"] = json.loads(value.pop("result_json")) if value.get("result_json") else None
             value["plan"] = self.get_plan(command_id)
             return value
+
+    def received_commands(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Read the work queue independently of the recent activity feed."""
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT * FROM owner_commands WHERE state='RECEIVED' ORDER BY created_at, id LIMIT ?",
+                (min(max(limit, 1), 100),),
+            ).fetchall()
+            return [self._command_row(row) for row in rows]
 
     def list_commands(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._lock:

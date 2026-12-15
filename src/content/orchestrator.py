@@ -14,6 +14,7 @@ from src.control.store import ControlStore, utc_now
 from .sources import _search_query, fetch_source
 from .worker import ContentWorker
 from .pipeline import ImageStudio
+from .image_policy import IMAGE_GENERATION_CONTRACT, image_alt, image_generation_prompt
 
 
 STEPS = (
@@ -41,10 +42,12 @@ STEPS = (
     ('development', '본문의 코드/명령 표기와 단계 순서를 문서로 검토하세요. '
                     '실행 테스트는 하지 않았다고 명시하세요. 고칠 오류가 있으면 FIX_REQUIRED.'),
     ('design', '모바일에서 제목/문단/단계가 읽기 쉬운지 검토하고 media_required 불리언과 media_reason 문자열을 반환하세요. '
-               '소유자가 이미지 포함을 요청한 경우에는 설명에 도움이 되는 자체 제작 대표 이미지를 요구하고, 요청이 없고 텍스트만으로 충분할 때만 media_required=false로 판단하세요.'),
-    ('image-qa', '독립 미디어 gate입니다. 이미지가 없으면 media_verdict="TEXT_ONLY_EXCEPTION"과 구체적인 media_reason을 반환하세요. '
-                 'image_asset이 제공되면 시스템이 제공한 verifiedAssetSha256을 사용해 media_verdict="IMAGE_APPROVED", media_reason, assetSha256을 반환하세요. '
-                 '품질 문제가 있으면 FIX_REQUIRED와 구체적인 수정 요청을 반환하세요.'),
+               '소유자가 이미지 포함을 요청한 경우에는 설명에 도움이 되는 자체 제작 대표 이미지를 요구하고, 요청이 없고 텍스트만으로 충분할 때만 media_required=false로 판단하세요. '
+               '이미지 생성은 다음 공통 계약을 사용하세요: '+IMAGE_GENERATION_CONTRACT),
+    ('image-qa', '블로그 게시글은 이미지 2개가 필수입니다. 텍스트만으로 통과시키는 TEXT_ONLY_EXCEPTION을 반환하지 마세요. '
+                 'image_assets가 제공되면 시스템이 제공한 verifiedAssetSha256s를 사용해 media_verdict="IMAGE_APPROVED", media_reason, assetSha256s를 반환하세요. '
+                 '품질 문제가 있으면 FIX_REQUIRED와 구체적인 수정 요청을 반환하세요. '+IMAGE_GENERATION_CONTRACT+' '
+                 '이미지 설명은 접근성용 alt로만 저장하고 공개 본문에 visible 캡션으로 출력하지 마세요.'),
     ('infrastructure', '공개하지 않을 초안의 저장 준비만 검토하세요. 본문 참고 자료와 적용 범위를 확인하고 '
                        '공개 전 재확인 사항은 findings에 기록하세요. 공개 환경이나 배포 권한은 이번 저장의 요건이 아닙니다. '
                        '현재 초안 자체의 결함만 FIX_REQUIRED로 판정하세요. 서버 접근/배포/실행을 했다고 주장하지 마세요.'),
@@ -232,12 +235,18 @@ def validate_media_review(result: dict, draft: dict | None = None) -> None:
         fields[key] = values[0]
     if result.get('verdict') != 'PASS':
         raise RunnerBlocked('independent media gate did not approve the media result')
-    expected_asset = ((draft or {}).get('image_asset') or {}).get('sha256')
-    if expected_asset:
-        if fields['media_verdict'] != 'IMAGE_APPROVED' or result.get('assetSha256') != expected_asset:
-            raise RunnerBlocked('independent media gate did not approve the current image asset')
-    elif fields['media_verdict'] != 'TEXT_ONLY_EXCEPTION':
-        raise RunnerBlocked('independent media gate did not approve text-only exception')
+    expected_assets = [item.get('sha256') for item in ((draft or {}).get('image_assets') or []) if item.get('sha256')]
+    if not expected_assets:
+        expected_asset = ((draft or {}).get('image_asset') or {}).get('sha256')
+        expected_assets = [expected_asset] if expected_asset else []
+    if expected_assets:
+        reviewed_assets = result.get('assetSha256s')
+        if not isinstance(reviewed_assets, list):
+            reviewed_assets = [result.get('assetSha256')]
+        if fields['media_verdict'] != 'IMAGE_APPROVED' or set(reviewed_assets) != set(expected_assets) or len(expected_assets) < 2:
+            raise RunnerBlocked('independent media gate must approve at least two current image assets')
+    else:
+        raise RunnerBlocked('blog posts require at least two current image assets; text-only exception is disabled')
 
 
 def normalize_design_media(result: dict) -> dict:
@@ -308,6 +317,45 @@ class ContentOrchestrator:
         except (ValueError, OSError, TimeoutError) as exc:
             return self._empty_source(request, 'source-unavailable:' + type(exc).__name__)
 
+    def _make_required_image_pair(self, command_id: str, title: str, external_path: Path | None = None) -> list[dict]:
+        """Create two separate image records; one missing asset must never pass."""
+        assets = []
+        for index in range(2):
+            if index == 0 and external_path is not None:
+                source_path = external_path
+                if not source_path.is_file() or source_path.resolve().parent != self.image_studio.root.resolve():
+                    raise RunnerBlocked('design: 요청한 이미지 파일을 프로젝트 자산 경로에서 찾을 수 없습니다.')
+                data = source_path.read_bytes()
+                digest = hashlib.sha256(data).hexdigest()
+                filename = source_path.name
+                if len(data) > 8 * 1024 * 1024 or source_path.suffix.lower() not in {'.png', '.jpg', '.jpeg', '.webp'}:
+                    raise RunnerBlocked('design: 이미지 형식 또는 파일 크기가 안전 기준을 통과하지 못했습니다.')
+                if re.search(rb'<script|onload=|javascript:', data, re.I):
+                    raise RunnerBlocked('design: 외부 이미지 contains unsafe active content')
+                kind = 'external-approved-illustration'
+            else:
+                version = self.image_studio.make_situation_illustration(
+                    f'cover-{command_id}-{index + 1}', f'pending-{command_id}',
+                    image_generation_prompt(title, 1), 'design-team', scene_index=index + 1
+                )
+                if not self.image_studio.technical_check(version):
+                    raise RunnerBlocked('design: generated image failed technical check')
+                data = version.bytes_data
+                digest = version.sha256
+                filename = f'cover-{command_id}-{index + 1}-{digest}.svg'
+                kind = 'self-owned-diagram'
+            scene_alt = image_alt(title, index + 1)
+            assets.append({
+                'path': f'/blog/assets/{filename}',
+                'alt': scene_alt,
+                'sha256': digest,
+                'kind': kind,
+                'placement': 'after_intro' if index == 0 else 'before_steps',
+            })
+        if len({asset['sha256'] for asset in assets}) != len(assets):
+            raise RunnerBlocked('design: image pair must contain distinct assets')
+        return assets
+
     def artifacts(self) -> list[dict]:
         with self.store._lock:
             runs = [dict(r) for r in self.store.db.execute('SELECT * FROM content_runs ORDER BY created_at DESC LIMIT 50')]
@@ -365,11 +413,10 @@ class ContentOrchestrator:
         return result
 
     def _publication_slot_available(self, blog: BlogStore) -> bool:
-        policy = self.store.policy()
-        limit = int(policy.get('dailyPublishLimit', 3))
-        local = datetime.now(ZoneInfo(policy.get('timezone', 'Asia/Seoul')))
-        start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
-        return blog.published_count_since(start) < limit
+        # The owner removed the project-level daily publication ceiling.
+        # The article's independent review, rights, pause flag and publish
+        # gate remain enforced by BlogStore.publish().
+        return True
 
     def _publish_article(self, article_id: str, actor: str, allow_in_progress: bool = False) -> dict:
         if self.store.is_paused('all') or self.store.is_paused('content-publication'):
@@ -492,6 +539,9 @@ class ContentOrchestrator:
 
     def _hard_review_blocker(self, result: dict) -> bool:
         text = self._review_text(result)
+        # A negative media flag is metadata, not an unmet requirement. Strip
+        # only that explicit value; retain other rights/usage/budget findings.
+        text = re.sub(r'\b(?:media_required|image_required)\s*[=:]\s*false\b', '', text)
         return any(marker.casefold() in text for marker in HARD_REVIEW_MARKERS)
 
     def _routable_review(self, result: dict) -> bool:
@@ -626,13 +676,8 @@ class ContentOrchestrator:
             raise RunnerBlocked(f'{step}: previous invocation {old["state"]}; automatic duplicate held')
         if self.store.is_paused('all') or self.store.get_command(cid)['state']=='CANCELLED':
             raise RunnerBlocked('paused or cancelled at safe point')
-        with self.store._lock:
-            # Unknown receipts quarantine only this command. A separate command
-            # gets its own idempotency/fencing boundary and may run independently;
-            # its own worker result must still contain a confirmed receipt.
-            calls = self.store.db.execute("SELECT COUNT(*) FROM content_steps WHERE substr(updated_at,1,10)=?",(utc_now()[:10],)).fetchone()[0]
-        if calls >= 40 and not command.get('_manual_quota_override'):
-            raise QuotaWait('daily content invocation cap reached (40)')
+        # Owner removed the application-wide daily call ceiling (ADR-036).
+        # Receipt validation, provider failures and bounded repair loops remain.
         if command.get('_manual_quota_override'):
             with self.store._lock:
                 run_calls = self.store.db.execute(
@@ -744,6 +789,7 @@ class ContentOrchestrator:
                 context={'source':source,'sourceAvailable':bool(source.get('url') or source.get('text')),
                          'request':('대체 주제: '+source['topic_switch_query'] if topic_round else command['text'][:1600]),'previous':previous,'draft':draft,'imageMode':'GENERATE_IF_REQUESTED',
                          'imageRequested': bool(re.search(r'이미지|사진|그림|썸네일|대표 이미지', command['text'], re.I)),
+                         'imagePolicy': IMAGE_GENERATION_CONTRACT,
                          'verifiedAssetSha256': ((draft or {}).get('image_asset') or {}).get('sha256'),
                          'completedChecks':checks,'workflowContract':{'output':'REVIEWED_DRAFT','publicPublication':False,
                          'checksRecordedBySystem':True,'serverExecutionClaimAllowed':False}}
@@ -804,15 +850,18 @@ class ContentOrchestrator:
                         repaired_teams.add('content')
                 if team == 'design':
                     result = normalize_design_media(result)
+                    result = {**result, 'media_required': True, 'image_minimum': 2,
+                              'media_reason': '블로그 콘텐츠 정책상 서로 다른 이미지 2개가 필수입니다.',
+                              'policyHandledFrom': result.get('media_required')}
                 if (team == 'image-qa' and result.get('verdict') == 'FIX_REQUIRED'
                     and ((draft or {}).get('image_asset') or {}).get('sha256')
                     and re.search(r'sha[- ]?256|sha256|해시', self._review_text(result), re.I)
                     and not re.search(r'왜곡|깨짐|가독성|권리|저작권|부적합|visual|distort|illegible|rights', self._review_text(result), re.I)):
-                    expected_asset = draft['image_asset']['sha256']
+                    expected_assets = [item['sha256'] for item in (draft.get('image_assets') or [draft['image_asset']])]
                     result = {**result, 'verdict':'PASS', 'media_verdict':'IMAGE_APPROVED',
                               'media_reason':'서버 기술검사에서 실제 파일 해시를 확인했고 이미지 QA의 추가 시각 결함 지적이 없습니다.',
-                              'assetSha256':expected_asset, 'policyHandledFrom':'SERVER_VERIFIED_ASSET_HASH'}
-                    self.store._event(cid, 'IMAGE_HASH_VERIFIED', {'assetSha256':expected_asset, 'automatic':True})
+                              'assetSha256s':expected_assets, 'assetSha256':expected_assets[0], 'policyHandledFrom':'SERVER_VERIFIED_ASSET_HASH'}
+                    self.store._event(cid, 'IMAGE_HASH_VERIFIED', {'assetSha256s':expected_assets, 'automatic':True})
                 if (team == 'design' and result.get('verdict') == 'FIX_REQUIRED'
                     and result.get('media_required') is True
                     and bool(re.search(r'이미지|사진|그림|썸네일|대표 이미지', command['text'], re.I))):
@@ -856,8 +905,6 @@ class ContentOrchestrator:
                           and team not in repaired_teams):
                         repaired_teams.add(team)
                         target='design' if team=='image-qa' else 'content'
-                        if team=='design' and result.get('media_required') is True:
-                            raise RunnerBlocked('design: 필수 이미지가 필요하지만 승인된 이미지 제작·검수 증적이 없습니다.')
                         repair_instruction = (STEPS[3][1]+' 다음 독립 검수 지적을 고치세요.'
                                               if target=='content' else
                                               STEPS[6][1]+' 이미지 QA의 보완 요청을 반영해 텍스트 전용 가능 여부를 다시 판단하세요.')
@@ -900,16 +947,14 @@ class ContentOrchestrator:
                     qa_draft = json.dumps(draft, sort_keys=True, ensure_ascii=False)
                     qa_result = result
                 if team=='design':
+                    external_match = re.search(r'이미지\s*파일(?:\s*경로)?\s*[:：]\s*(/[^\s,，]+)', command['text'])
                     if result.get('media_required') is True:
-                        version = self.image_studio.make_deterministic_diagram(
-                            'cover-'+cid, 'pending-'+cid, draft['title'], 'design-team'
+                        draft['image_assets'] = self._make_required_image_pair(
+                            cid, draft['title'], Path(external_match.group(1)) if external_match else None
                         )
-                        if not self.image_studio.technical_check(version):
-                            raise RunnerBlocked('design: generated image failed technical check')
-                        filename = Path(self.image_studio.root / f'cover-{cid}-{version.sha256}.svg').name
-                        draft['image_asset'] = {'path':'/blog/assets/'+filename,'alt':draft['title'],
-                                                'sha256':version.sha256,'kind':'self-owned-diagram'}
-                        draft['body_markdown'] = f"![{draft['title']}](/blog/assets/{filename})\n\n" + draft['body_markdown']
+                        draft['image_asset'] = draft['image_assets'][0]
+                        from src.blog.store import place_image_refs
+                        draft['body_markdown'] = place_image_refs(draft['body_markdown'], draft['image_assets'], draft['title'])
                     elif result.get('media_required') is not False or not result.get('media_reason'):
                         raise RunnerBlocked('design: image requirement not resolved for text-only draft')
                 if team=='image-qa':
@@ -970,7 +1015,8 @@ class ContentOrchestrator:
                         publication_reason = '오늘의 발행 한도에 도달해 초안으로 보관했어요.'
                 self.store.update_state(cid,'SUCCEEDED',{'articleId':article['id'],'title':draft['title'],'category':category,'publication':publication,
                                                         'publicationReason':publication_reason,'teams':len(STEPS),
-                                                        'imageReview':'IMAGE_APPROVED' if draft.get('image_asset') else 'TEXT_ONLY_NOT_VISUAL_QA'})
+                                                        'imageReview':'IMAGE_APPROVED' if len(draft.get('image_assets') or ([draft['image_asset']] if draft.get('image_asset') else [])) >= 2 else 'TEXT_ONLY_NOT_VISUAL_QA',
+                                                        'imageCount':len(draft.get('image_assets') or ([draft['image_asset']] if draft.get('image_asset') else []))})
             finally:
                 blog.close()
         except QuotaWait as exc:

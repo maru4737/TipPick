@@ -1,0 +1,3 @@
+# Optional C-001 candidate only. Installation is not part of the default runtime.
+# Version must be pinned and reviewed before enabling a live bridge.
+playwright==1.49.1

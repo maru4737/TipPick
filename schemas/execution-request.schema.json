@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExecutionRequest",
+  "type": "object",
+  "required": ["execution_id", "command_id", "step_key", "task_kind", "role", "attempt", "input_hash", "route_version", "profile_key", "instruction", "context", "attachment_ids", "schema_version", "idempotency_key"],
+  "properties": {
+    "execution_id": {"type": "string"}, "command_id": {"type": "string"}, "step_key": {"type": "string"},
+    "task_kind": {"type": "string"}, "role": {"type": "string"}, "attempt": {"type": "integer", "minimum": 1},
+    "input_hash": {"type": "string"}, "route_version": {"type": "string"}, "profile_key": {"type": "string"},
+    "instruction": {"type": "string"}, "context": {"type": "object"}, "attachment_ids": {"type": "array", "items": {"type": "string"}},
+    "schema_version": {"type": "string"}, "idempotency_key": {"type": "string"}, "deadline_at": {"type": ["string", "null"]}
+  },
+  "additionalProperties": false
+}

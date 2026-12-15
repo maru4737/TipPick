@@ -11,6 +11,56 @@ class RecoveryTests(unittest.TestCase):
     tearDown = fixtures.ContentExecutionTests.tearDown
     pipeline = fixtures.ContentExecutionTests.pipeline
 
+    def test_daily_limit_waiter_resumes_even_after_forty_calls(self):
+        from src.control.server import ControlService
+        from unittest.mock import patch
+        self.store.update_state(self.command['id'], 'WAITING_FOR_QUOTA',
+                                {'reason': 'daily content invocation cap reached (40)'})
+        with patch.object(self.store, 'daily_model_invocation_count', return_value=100):
+            ControlService._resume_quota_waiters(SimpleNamespace(store=self.store))
+        self.assertEqual(self.store.get_command(self.command['id'])['state'], 'RECEIVED')
+
+    def test_runner_does_not_starve_older_received_commands(self):
+        from unittest.mock import Mock
+        from src.control.server import ControlService
+        for i in range(22):
+            newer = self.store.create_command('owner', {'clientRequestId': f'newer-{i}', 'text': '상태 확인'})
+            self.store.update_state(newer['id'], 'SUCCEEDED')
+        processed = []
+        service = SimpleNamespace(
+            store=self.store, _stop=SimpleNamespace(wait=Mock(side_effect=[False, True])),
+            _resume_quota_waiters=lambda: None, _resume_runner_waiters=lambda: None,
+            _process=lambda command: processed.append(command['id']),
+        )
+        ControlService._runner_loop(service)
+        self.assertEqual(processed, [self.command['id']])
+
+    def test_optional_media_flag_allows_editorial_repair(self):
+        pipe = self.pipeline(FakeWorker())
+        for finding in ('media_required=false', 'media_required: false', 'image_required = false'):
+            self.assertFalse(pipe._hard_review_blocker({
+                'verdict': 'FIX_REQUIRED', 'summary': '도입 문단을 짧게 수정하세요.',
+                'findings': [finding],
+            }), finding)
+        for finding in ('media_required=true', 'media_required=false; 저작권 미확인', 'budget exceeded'):
+            self.assertTrue(pipe._hard_review_blocker({'findings': [finding]}), finding)
+
+    def test_optional_image_editorial_review_reaches_publication(self):
+        class EditorialWorker(FakeWorker):
+            reviewed = False
+
+            def invoke(self, team, instruction, context):
+                result, receipt = super().invoke(team, instruction, context)
+                if team == 'design' and not self.reviewed:
+                    self.reviewed = True
+                    result = {'verdict': 'FIX_REQUIRED', 'summary': '도입 문단을 짧게 수정하세요.',
+                              'findings': ['media_required=false']}
+                return result, receipt
+        self.store.set_auto_publish(True, 'owner')
+        self.pipeline(EditorialWorker()).run(self.command)
+        result = self.store.get_command(self.command['id'])['result']
+        self.assertEqual(result.get('publication'), 'PUBLISHED', result)
+
     def test_repeated_editorial_failure_uses_low_risk_alternative(self):
         class Alternative(FakeWorker):
             def invoke(self, team, instruction, context):
@@ -67,7 +117,7 @@ class RecoveryTests(unittest.TestCase):
         blog = BlogStore(self.path/'blog.sqlite3')
         try:
             article = blog.published()[0]
-            self.assertIn('/blog/assets/', article['rendered_safe_html'])
+            self.assertGreaterEqual(article['rendered_safe_html'].count('/blog/assets/'), 2)
         finally:
             blog.close()
 

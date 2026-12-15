@@ -125,8 +125,12 @@ class ApiTests(unittest.TestCase):
         status, body = self.request("/control/commands", "POST", {"clientRequestId": "api-1", "targetTeam": "development", "text": "검색 기능을 먼저 구현해"})
         self.assertEqual(status, 202)
         command_id = body["command"]["id"]
-        time.sleep(1)
-        status, command = self.request(f"/control/commands/{command_id}")
+        deadline = time.monotonic() + 5
+        while True:
+            status, command = self.request(f"/control/commands/{command_id}")
+            if command['command']['state'] == 'WAITING_FOR_RUNNER' or time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
         self.assertEqual(status, 200)
         self.assertEqual(command["command"]["state"], "WAITING_FOR_RUNNER")
         status, messages = self.request("/control/messages")

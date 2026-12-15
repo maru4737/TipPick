@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from src.content.pipeline import ContentPolicy, ImageStudio, daily_idempotency_key, next_daily_run_utc
+from src.content.pipeline import ContentPolicy, ImageStudio, ImageVersion, daily_idempotency_key, next_daily_run_utc
 
 
 class ContentImageTests(unittest.TestCase):
@@ -33,5 +33,22 @@ class ContentImageTests(unittest.TestCase):
             version = studio.make_deterministic_diagram("asset-2", "rev-2", "<script>bad</script>", "design-team")
             self.assertTrue(studio.technical_check(version))
             self.assertNotIn(b"<script", version.bytes_data)
-            self.assertNotIn("검수 전용".encode(), version.bytes_data)
-            self.assertIn("꿀통 오늘팁".encode(), version.bytes_data)
+            self.assertNotIn(b"<text", version.bytes_data)
+            self.assertIn(b"<circle", version.bytes_data)
+            self.assertIn(b"<rect", version.bytes_data)
+
+    def test_text_only_svg_is_not_a_situation_illustration(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            studio = ImageStudio(Path(td))
+            data = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1200" height="630"/><text>공부 3분</text></svg>'.encode()
+            version = ImageVersion("text-only", 1, None, "design-team", "hash", data, "brief", "TECH_CHECK")
+            self.assertFalse(studio.technical_check(version))
+
+    def test_situation_illustration_contains_related_scene_shapes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            studio = ImageStudio(Path(td))
+            version = studio.make_situation_illustration("study", "rev-1", "공부 마무리 3분", "design-team", scene_index=1)
+            self.assertTrue(studio.technical_check(version))
+            self.assertNotIn(b"<text", version.bytes_data)
+            self.assertGreaterEqual(version.bytes_data.count(b"<circle"), 1)
+            self.assertGreaterEqual(version.bytes_data.count(b"<path"), 1)

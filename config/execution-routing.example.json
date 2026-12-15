@@ -1,0 +1,23 @@
+{
+  "version": "chat-v1",
+  "routes": {
+    "source_fetch": {"provider": "local", "profile_key": "collector"},
+    "source_brief": {"provider": "chat_web", "profile_key": "web-text-instant"},
+    "content_plan": {"provider": "chat_web", "profile_key": "web-text-instant"},
+    "draft_write": {"provider": "chat_web", "profile_key": "web-text-instant"},
+    "document_write": {"provider": "chat_web", "profile_key": "web-text-instant"},
+    "content_revise": {"provider": "chat_web", "profile_key": "web-text-instant"},
+    "content_review": {"provider": "chat_web", "profile_key": "web-text-instant"},
+    "image_generate": {"provider": "chat_web", "profile_key": "web-image"},
+    "image_review": {"provider": "chat_web", "profile_key": "web-vision"},
+    "render_check": {"provider": "local", "profile_key": "renderer"},
+    "asset_check": {"provider": "local", "profile_key": "asset-validator"},
+    "article_save": {"provider": "local", "profile_key": "blog-store"},
+    "article_publish": {"provider": "local", "profile_key": "blog-store"},
+    "metrics_collect": {"provider": "local", "profile_key": "metrics"},
+    "metrics_explain": {"provider": "chat_web", "profile_key": "web-text-instant"},
+    "code_change": {"provider": "codex_cli", "profile_key": "development"},
+    "technical_diagnosis": {"provider": "codex_cli", "profile_key": "development"},
+    "test_authoring": {"provider": "codex_cli", "profile_key": "development"}
+  }
+}

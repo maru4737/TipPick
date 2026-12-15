@@ -1,0 +1,21 @@
+[Unit]
+Description=TipPick Chat Bridge (fail-closed local readiness service)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/path/to/ai-blog-factory-final-zip-1
+ExecStart=/usr/bin/env bash /path/to/ai-blog-factory-final-zip-1/ops/run-chat-bridge.sh
+Restart=on-failure
+RestartSec=5
+Environment=CHAT_BRIDGE_HOST=127.0.0.1
+Environment=CHAT_BRIDGE_PORT=9873
+Environment=CHAT_BRIDGE_PROFILE_DIR=/var/lib/tippick/chat-profile
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/tippick/chat-profile
+
+[Install]
+WantedBy=default.target
